@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Entitlements for the bundled QEMU helper (Contents/Helpers/DroidShell; applied by macos/scripts/bundle-runtime.sh, which runs as the Bundle Runtime build phase). -->
+<plist version="1.0">
+<dict>
+	<!-- Apple's Hypervisor framework (-accel hvf). -->
+	<key>com.apple.security.hypervisor</key>
+	<true/>
+	<!-- TCG fallback and QEMU's own code generation. -->
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+	<!-- The bundled glib, pixman, slirp... are signed separately. -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<!-- Microphone for Android, only used when turned on in Settings. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<!-- Loads NoDockIcon.dylib (window chrome: no Dock icon, DroidShell title bar, fits the screen). -->
+	<key>com.apple.security.cs.allow-dyld-environment-variables</key>
+	<true/>
+</dict>
+</plist>

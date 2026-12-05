@@ -1,0 +1,6 @@
+#include "../../Flutter/Flutter-Debug.xcconfig"
+#include "Warnings.xcconfig"
+
+// Dart finds these with DynamicLibrary.process(); -u keeps them from being
+// dead-stripped out of the executable. See Runner/HostFfi.swift.
+OTHER_LDFLAGS = -Wl,-u,_los_init -Wl,-u,_los_call -Wl,-u,_los_poll_events -Wl,-u,_los_free

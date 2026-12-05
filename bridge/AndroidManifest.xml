@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DroidShell for Mac - the bridge app that runs inside Android.
+
+  It has no screen. The Mac reads from its content provider with
+  `content read` (URI content://com.droidshell.bridge/PATH) over ADB:
+    version              the bridge's versionCode
+    apps.json            launchable apps (package, activity, label, version, icon kind)
+    icon/<package>       the app's icon as a 512x512 PNG (adaptive icons unmasked)
+    notifications.json   active notifications, from NotificationRelayService
+  Only the shell user (which holds DUMP) can read it, not other Android apps.
+
+  Licensed under the GNU General Public License v3 or later.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.droidshell.bridge">
+
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application
+        android:label="DroidShell Bridge"
+        android:allowBackup="false"
+        android:hasCode="true">
+
+        <provider
+            android:name=".BridgeProvider"
+            android:authorities="com.droidshell.bridge"
+            android:exported="true"
+            android:readPermission="android.permission.DUMP" />
+
+        <service
+            android:name=".NotificationRelayService"
+            android:label="DroidShell notifications"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

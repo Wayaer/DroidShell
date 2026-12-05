@@ -2,10 +2,10 @@ name: publish-image
 
 # 在 GitHub 的机器上安装 Android 系统镜像、打包并发 Release。
 # 应用启动时会按 `droidshell-android-` 前缀在该仓库的 Releases 里找镜像，
-# 并优先选择 `droidshell-android-15-`（Android 15），其余版本可手动下载。
+# 优先选「Android 15 + 本机架构」，其余版本/架构可手动下载后导入。
 #
 # 手动触发：Actions -> publish-image -> Run workflow。
-# 默认三个版本都是 tag=default（纯 AOSP，不含 GMS / Play Store）。
+# 全部使用 tag=default（纯 AOSP，不含 GMS / Play Store）。
 
 on:
   workflow_dispatch:
@@ -20,20 +20,38 @@ permissions:
 
 jobs:
   publish:
-    # arm64 镜像在 Apple Silicon runner 上处理最快。
     runs-on: macos-14
     strategy:
       fail-fast: false
       matrix:
         include:
           # api 是 sdkmanager 里的包名片段（17 的目录叫 android-37.0）；
-          # version 是发布文件名与展示用的 Android 版本号。
+          # version 是展示用的 Android 版本号；arch 决定发行文件名与目标平台。
           - api: '35'
             version: '15'
+            arch: 'arm64-v8a'
+            label: 'arm64'
           - api: '36'
             version: '16'
+            arch: 'arm64-v8a'
+            label: 'arm64'
           - api: '37.0'
             version: '17'
+            arch: 'arm64-v8a'
+            label: 'arm64'
+          # x86_64：给普通的 Intel/AMD Windows 与 Intel Mac 用。
+          - api: '35'
+            version: '15'
+            arch: 'x86_64'
+            label: 'x86_64'
+          - api: '36'
+            version: '16'
+            arch: 'x86_64'
+            label: 'x86_64'
+          - api: '37.0'
+            version: '17'
+            arch: 'x86_64'
+            label: 'x86_64'
     steps:
       - uses: actions/checkout@v4
 
@@ -43,8 +61,8 @@ jobs:
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
           SDKMGR="${SDK}/cmdline-tools/latest/bin/sdkmanager"
-          yes | "${SDKMGR}" --install "system-images;android-${{ matrix.api }};${{ inputs.image_tag }};arm64-v8a"
-          IMAGE="${SDK}/system-images/android-${{ matrix.api }}/${{ inputs.image_tag }}/arm64-v8a"
+          yes | "${SDKMGR}" --install "system-images;android-${{ matrix.api }};${{ inputs.image_tag }};${{ matrix.arch }}"
+          IMAGE="${SDK}/system-images/android-${{ matrix.api }}/${{ inputs.image_tag }}/${{ matrix.arch }}"
           test -f "${IMAGE}/system.img"
           echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
           ls -lh "${IMAGE}"
@@ -53,19 +71,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./scripts/package-image.sh "${IMAGE}" "${{ matrix.version }}" | tee /tmp/pack.txt
+          ./scripts/package-image.sh "${IMAGE}" "${{ matrix.version }}" "${{ matrix.arch }}" | tee /tmp/pack.txt
           echo "ASSET=$(sed -n 's/^ASSET=//p' /tmp/pack.txt | tail -1)" >> "$GITHUB_ENV"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: image-android-${{ matrix.version }}
-          name: Android ${{ matrix.version }} (${{ inputs.image_tag }}) arm64 image
+          # arm64 与 x86_64 分成两个 tag，避免同一 release 内并发上传冲突。
+          tag_name: image-android-${{ matrix.version }}-${{ matrix.label }}
+          name: Android ${{ matrix.version }} ${{ matrix.label }} (${{ inputs.image_tag }})
           body: |
             Android ${{ matrix.version }} system image for DroidShell.
 
             - tag: `${{ inputs.image_tag }}`（default 为纯 AOSP，不含 Google 应用 / GMS）
-            - abi: `arm64-v8a`
+            - abi: `${{ matrix.arch }}`
             - 包含 `system.img`、`vendor.img`、`kernel-ranchu`、`ramdisk.img`
           files: ${{ env.ASSET }}
           fail_on_unmatched_files: true

@@ -33,7 +33,10 @@ class VmProfile {
   static String get _helpersDirectory {
     if (AppConfig.isMacOS) {
       // <app>.app/Contents/MacOS/<exe> -> <app>.app/Contents/Helpers
-      return p.join(p.dirname(p.dirname(Platform.resolvedExecutable)), 'Helpers');
+      return p.join(
+        p.dirname(p.dirname(Platform.resolvedExecutable)),
+        'Helpers',
+      );
     }
     return p.join(p.dirname(Platform.resolvedExecutable), 'Helpers');
   }
@@ -43,14 +46,23 @@ class VmProfile {
   static String? emulatorHome() {
     final candidates = <String>[
       p.join(_helpersDirectory, 'emulator'),
-      if (Platform.environment['ANDROID_HOME'] != null) p.join(Platform.environment['ANDROID_HOME']!, 'emulator'),
+      if (Platform.environment['ANDROID_HOME'] != null)
+        p.join(Platform.environment['ANDROID_HOME']!, 'emulator'),
       if (Platform.environment['ANDROID_SDK_ROOT'] != null)
         p.join(Platform.environment['ANDROID_SDK_ROOT']!, 'emulator'),
       if (AppConfig.isMacOS && Platform.environment['HOME'] != null)
-        p.join(Platform.environment['HOME']!, 'Library', 'Android', 'sdk', 'emulator'),
+        p.join(
+          Platform.environment['HOME']!,
+          'Library',
+          'Android',
+          'sdk',
+          'emulator',
+        ),
     ];
     for (final candidate in candidates) {
-      if (File(p.join(candidate, AppConfig.isWindows ? 'emulator.exe' : 'emulator')).existsSync()) {
+      if (File(
+        p.join(candidate, AppConfig.isWindows ? 'emulator.exe' : 'emulator'),
+      ).existsSync()) {
         return candidate;
       }
     }
@@ -81,63 +93,71 @@ class VmProfile {
     if (!avdDir.existsSync()) avdDir.createSync(recursive: true);
 
     final ini = File(p.join(avdHome.path, '$avdName.ini'));
-    ini.writeAsStringSync([
-      'avd.ini.encoding=UTF-8',
-      'avd.ini.displayname=${AppConfig.displayName}',
-      'path=${avdDir.path}',
-      'path.rel=avd/$avdName.avd',
-      'target=android-${metadata.apiLevel}',
-      '',
-    ].join('\n'), flush: true);
+    ini.writeAsStringSync(
+      [
+        'avd.ini.encoding=UTF-8',
+        'avd.ini.displayname=${AppConfig.displayName}',
+        'path=${avdDir.path}',
+        'path.rel=avd/$avdName.avd',
+        'target=android-${metadata.apiLevel}',
+        '',
+      ].join('\n'),
+      flush: true,
+    );
 
     // systemDir 必须以 / 结尾，emulator 会把它和 system.img 直接拼起来。
-    final systemDir = imageDir.path.endsWith(p.separator) ? imageDir.path : '${imageDir.path}${p.separator}';
+    final systemDir = imageDir.path.endsWith(p.separator)
+        ? imageDir.path
+        : '${imageDir.path}${p.separator}';
     final config = File(p.join(avdDir.path, 'config.ini'));
-    config.writeAsStringSync([
-      'avd.ini.encoding=UTF-8',
-      'avd.id=$avdName',
-      'avd.name=$avdName',
-      'abi.type=arm64-v8a',
-      'hw.cpu.arch=arm64',
-      'hw.cpu.ncore=$cpuCount',
-      'hw.ramSize=${memoryMB}M',
-      'vm.heapSize=256M',
-      'image.sysdir.1=$systemDir',
-      'tag.id=${metadata.tagId}',
-      'tag.display=${metadata.tagId}',
-      'target=android-${metadata.apiLevel}',
-      'hw.lcd.width=$displayWidth',
-      'hw.lcd.height=$displayHeight',
-      'hw.lcd.density=$displayDensity',
-      'hw.lcd.vsync=60',
-      'hw.initialOrientation=portrait',
-      // 核心：gfxstream 走宿主 GPU，而不是 guest 内的 SwiftShader。
-      'hw.gpu.enabled=yes',
-      'hw.gpu.mode=host',
-      'hw.gltransport=pipe',
-      // 键盘映射保持“无硬键盘”行为，让 Android 正常弹软键盘。
-      'hw.keyboard=no',
-      'hw.mainKeys=no',
-      'hw.screen=multi-touch',
-      'hw.trackBall=no',
-      'hw.dPad=no',
-      'hw.audioInput=${settings.microphone ? 'yes' : 'no'}',
-      'hw.audioOutput=yes',
-      'hw.camera.back=none',
-      'hw.camera.front=none',
-      'hw.gps=yes',
-      'hw.sdCard=no',
-      'disk.dataPartition.size=${dataPartitionGB}G',
-      'disk.cachePartition=yes',
-      'disk.cachePartition.size=66MB',
-      'userdata.useQcow2=no',
-      'showDeviceFrame=no',
-      'PlayStore.enabled=no',
-      'fastboot.forceColdBoot=yes',
-      'fastboot.forceChosenSnapshotBoot=no',
-      'fastboot.forceFastBoot=no',
-      '',
-    ].join('\n'), flush: true);
+    config.writeAsStringSync(
+      [
+        'avd.ini.encoding=UTF-8',
+        'avd.id=$avdName',
+        'avd.name=$avdName',
+        'abi.type=${metadata.abi}',
+        'hw.cpu.arch=${metadata.abi.startsWith('x86') ? 'x86_64' : 'arm64'}',
+        'hw.cpu.ncore=$cpuCount',
+        'hw.ramSize=${memoryMB}M',
+        'vm.heapSize=256M',
+        'image.sysdir.1=$systemDir',
+        'tag.id=${metadata.tagId}',
+        'tag.display=${metadata.tagId}',
+        'target=android-${metadata.apiLevel}',
+        'hw.lcd.width=$displayWidth',
+        'hw.lcd.height=$displayHeight',
+        'hw.lcd.density=$displayDensity',
+        'hw.lcd.vsync=60',
+        'hw.initialOrientation=portrait',
+        // 核心：gfxstream 走宿主 GPU，而不是 guest 内的 SwiftShader。
+        'hw.gpu.enabled=yes',
+        'hw.gpu.mode=host',
+        'hw.gltransport=pipe',
+        // 键盘映射保持“无硬键盘”行为，让 Android 正常弹软键盘。
+        'hw.keyboard=no',
+        'hw.mainKeys=no',
+        'hw.screen=multi-touch',
+        'hw.trackBall=no',
+        'hw.dPad=no',
+        'hw.audioInput=${settings.microphone ? 'yes' : 'no'}',
+        'hw.audioOutput=yes',
+        'hw.camera.back=none',
+        'hw.camera.front=none',
+        'hw.gps=yes',
+        'hw.sdCard=no',
+        'disk.dataPartition.size=${dataPartitionGB}G',
+        'disk.cachePartition=yes',
+        'disk.cachePartition.size=66MB',
+        'userdata.useQcow2=no',
+        'showDeviceFrame=no',
+        'PlayStore.enabled=no',
+        'fastboot.forceColdBoot=yes',
+        'fastboot.forceChosenSnapshotBoot=no',
+        'fastboot.forceFastBoot=no',
+        '',
+      ].join('\n'),
+      flush: true,
+    );
   }
 
   /// emulator 的命令行。端口是 console 端口，adb 固定为 console+1。
@@ -180,11 +200,14 @@ class VmProfile {
     return env;
   }
 
-  /// 从镜像目录推断 API level 与 tag。source.properties 最准，缺失时退回 build.prop。
-  /// 这两项只影响 emulator 选中哪套默认特性，猜错不会导致启动失败。
-  static ({int apiLevel, String tagId}) _readImageMetadata(Directory imageDir) {
+  /// 从镜像目录推断 API level、tag 与 ABI。source.properties 最准，缺失时退回 build.prop。
+  /// 这三项只影响 emulator 选中哪套默认特性与 CPU 架构，猜错会导致启动失败。
+  static ({int apiLevel, String tagId, String abi}) _readImageMetadata(
+    Directory imageDir,
+  ) {
     var apiLevel = 35;
     var tagId = 'default';
+    var abi = 'arm64-v8a';
     try {
       final props = File(p.join(imageDir.path, 'source.properties'));
       if (props.existsSync()) {
@@ -196,6 +219,7 @@ class VmProfile {
             final version = parts[1].replaceAll('android-', '');
             apiLevel = int.tryParse(version.split('.').first) ?? apiLevel;
             tagId = parts[2];
+            abi = parts[3];
           }
         }
       } else {
@@ -205,10 +229,13 @@ class VmProfile {
             if (line.startsWith('ro.build.version.sdk=')) {
               apiLevel = int.tryParse(line.split('=')[1].trim()) ?? apiLevel;
             }
+            if (line.startsWith('ro.product.cpu.abi=')) {
+              abi = line.split('=')[1].trim();
+            }
           }
         }
       }
     } catch (_) {}
-    return (apiLevel: apiLevel, tagId: tagId);
+    return (apiLevel: apiLevel, tagId: tagId, abi: abi);
   }
 }

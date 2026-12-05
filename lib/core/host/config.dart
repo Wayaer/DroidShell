@@ -3,6 +3,7 @@
 // 旧的 macOS 应用从 Info.plist 读这些值；Flutter 版本把它们固定写在这里，
 // 让同一次 `flutter build` 在 macOS 与 Windows 上产出一致的产品。
 
+import 'dart:ffi';
 import 'dart:io';
 
 class AppConfig {
@@ -25,6 +26,19 @@ class AppConfig {
   /// 应用内默认下载的 Android 版本（15）。仓库里还有 16 / 17，可手动下载后
   /// 通过「使用镜像文件…」导入。
   static const String preferredImageVersion = '15';
+
+  /// 当前宿主机能原生运行的镜像架构，与发布文件名里的架构后缀一致。
+  /// x86_64 的 Windows 必须用 x86_64 镜像，否则 emulator 只能软件模拟 ARM。
+  static String get hostImageArch {
+    final abi = Abi.current();
+    if (abi == Abi.macosArm64 ||
+        abi == Abi.windowsArm64 ||
+        abi == Abi.linuxArm64 ||
+        abi == Abi.iosArm64) {
+      return 'arm64';
+    }
+    return 'x86_64';
+  }
 
   /// Android 报告的厂商 / 机型名。
   static String get deviceName => '$displayName ($shortName)';

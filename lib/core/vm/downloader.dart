@@ -107,11 +107,16 @@ class Downloader {
           }
         }
         if (found.isEmpty) return null;
-        // 仓库里同时有 15 / 16 / 17，默认固定取 15，避免随机拿到别的版本。
-        final preferred =
+        // 仓库里同时有 15 / 16 / 17，以及 arm64 / x86_64 两种架构；
+        // 优先「默认版本 + 本机架构」，再退到默认版本，最后任意一个。
+        final versionPrefix =
             '${AppConfig.imageAssetPrefix}${AppConfig.preferredImageVersion}-';
+        final exactPrefix = '$versionPrefix${AppConfig.hostImageArch}-';
         for (final release in found) {
-          if (release.assetName.startsWith(preferred)) return release;
+          if (release.assetName.startsWith(exactPrefix)) return release;
+        }
+        for (final release in found) {
+          if (release.assetName.startsWith(versionPrefix)) return release;
         }
         return found.first;
       }

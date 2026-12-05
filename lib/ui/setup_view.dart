@@ -18,6 +18,9 @@ class SetupView extends StatefulWidget {
 }
 
 class _SetupViewState extends State<SetupView> {
+  /// 下载哪个 Android 版本；架构由 AppConfig.hostImageArch 按本机自动决定。
+  String _version = AppConfig.preferredImageVersion;
+
   Future<void> _pickImage() async {
     final paths = await HostBridge.instance.openFiles(
       extensions: const ['zip'],
@@ -30,7 +33,7 @@ class _SetupViewState extends State<SetupView> {
   }
 
   Future<void> _download() async {
-    await DroidShellController.instance.downloadImage();
+    await DroidShellController.instance.downloadImage(version: _version);
   }
 
   @override
@@ -78,6 +81,23 @@ class _SetupViewState extends State<SetupView> {
               ),
             ),
             const SizedBox(height: 24),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(t('android_version'),
+                    style: TextStyle(fontSize: 13, color: context.secondaryText)),
+                const SizedBox(width: 8),
+                SettingMenuButton<String>(
+                  valueLabel: 'Android $_version',
+                  items: [
+                    for (final v in AppConfig.imageVersions)
+                      PopupMenuItem(value: v, child: Text('Android $v')),
+                  ],
+                  onSelected: (v) => setState(() => _version = v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [

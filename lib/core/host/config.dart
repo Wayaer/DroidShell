@@ -23,9 +23,11 @@ class AppConfig {
   static const String imageRepository = 'Wayaer/DroidShell';
   static const String imageAssetPrefix = 'droidshell-android-';
 
-  /// 应用内默认下载的 Android 版本（15）。仓库里还有 16 / 17，可手动下载后
-  /// 通过「使用镜像文件…」导入。
+  /// 应用内默认下载的 Android 版本（15）。仓库里还有 16 / 17，可在下载前切换。
   static const String preferredImageVersion = '15';
+
+  /// 可供选择的 Android 版本，对应 Release 里的 15 / 16 / 17 镜像。
+  static const List<String> imageVersions = ['15', '16', '17'];
 
   /// 当前宿主机能原生运行的镜像架构，与发布文件名里的架构后缀一致。
   /// x86_64 的 Windows 必须用 x86_64 镜像，否则 emulator 只能软件模拟 ARM。

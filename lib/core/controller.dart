@@ -471,11 +471,11 @@ class DroidShellController extends ChangeNotifier {
     return port;
   }
 
-  Future<void> downloadImage() async {
+  Future<void> downloadImage({String? version}) async {
     busy = Busy(tr('finding_the_latest_android'));
     notifyListeners();
     try {
-      final release = await Downloader.latestImage();
+      final release = await Downloader.latestImage(version: version);
       if (release == null) {
         throw tr('no_android_image_is_available_to_download_yet');
       }

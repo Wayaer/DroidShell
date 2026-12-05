@@ -68,8 +68,9 @@ class Downloader {
     }
   }
 
-  /// 从配置的仓库里挑最新的 Android 系统镜像 zip。
-  static Future<ImageRelease?> latestImage() async {
+  /// 从配置的仓库里挑 Android 系统镜像 zip。
+  /// [version] 不传时用 [AppConfig.preferredImageVersion]；架构始终按本机自动匹配。
+  static Future<ImageRelease?> latestImage({String? version}) async {
     final client = HttpClient();
     try {
       final request = await client.getUrl(
@@ -108,9 +109,9 @@ class Downloader {
         }
         if (found.isEmpty) return null;
         // 仓库里同时有 15 / 16 / 17，以及 arm64 / x86_64 两种架构；
-        // 优先「默认版本 + 本机架构」，再退到默认版本，最后任意一个。
-        final versionPrefix =
-            '${AppConfig.imageAssetPrefix}${AppConfig.preferredImageVersion}-';
+        // 优先「所选版本 + 本机架构」，再退到所选版本，最后任意一个。
+        final wanted = version ?? AppConfig.preferredImageVersion;
+        final versionPrefix = '${AppConfig.imageAssetPrefix}$wanted-';
         final exactPrefix = '$versionPrefix${AppConfig.hostImageArch}-';
         for (final release in found) {
           if (release.assetName.startsWith(exactPrefix)) return release;

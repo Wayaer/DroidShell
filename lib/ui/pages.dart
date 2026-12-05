@@ -944,7 +944,7 @@ class AdvancedPage extends StatelessWidget {
                     trailing: Text(controller.androidVersion!, style: const TextStyle(fontSize: 12))),
               Row(
                 children: [
-                  OutlinedButton(onPressed: controller.downloadImage, child: Text(t('download_latest_android'))),
+                  OutlinedButton(onPressed: () => controller.downloadImage(), child: Text(t('download_latest_android'))),
                   const SizedBox(width: 8),
                   OutlinedButton(onPressed: () => _useImage(context), child: Text(t('use_an_image_file'))),
                 ],

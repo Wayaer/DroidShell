@@ -22,6 +22,10 @@ class AppConfig {
   static const String imageRepository = 'Wayaer/DroidShell';
   static const String imageAssetPrefix = 'droidshell-android-';
 
+  /// 应用内默认下载的 Android 版本（15）。仓库里还有 16 / 17，可手动下载后
+  /// 通过「使用镜像文件…」导入。
+  static const String preferredImageVersion = '15';
+
   /// Android 报告的厂商 / 机型名。
   static String get deviceName => '$displayName ($shortName)';
 

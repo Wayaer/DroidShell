@@ -25,7 +25,10 @@ class Downloader {
       request.headers.set(HttpHeaders.userAgentHeader, 'DroidShell');
       final response = await request.close();
       if (response.statusCode != HttpStatus.ok) {
-        throw HttpException('Download failed (${response.statusCode})', uri: url);
+        throw HttpException(
+          'Download failed (${response.statusCode})',
+          uri: url,
+        );
       }
 
       final total = response.contentLength;
@@ -54,7 +57,9 @@ class Downloader {
         // 校验失败立刻删文件，否则坏包会一直占着几 GB 空间。
         if (actual != expected) {
           await destination.delete();
-          throw const HttpException('The downloaded file is damaged (checksum mismatch).');
+          throw const HttpException(
+            'The downloaded file is damaged (checksum mismatch).',
+          );
         }
       }
       return destination;
@@ -68,7 +73,9 @@ class Downloader {
     final client = HttpClient();
     try {
       final request = await client.getUrl(
-        Uri.parse('https://api.github.com/repos/${AppConfig.imageRepository}/releases?per_page=20'),
+        Uri.parse(
+          'https://api.github.com/repos/${AppConfig.imageRepository}/releases?per_page=20',
+        ),
       );
       request.headers.set(HttpHeaders.userAgentHeader, AppConfig.displayName);
       final response = await request.close();
@@ -77,23 +84,36 @@ class Downloader {
         // GitHub 的 releases 接口返回的是 JSON 数组文本，必须先解析；
         // 之前直接把它当 List 遍历，类型转换必然抛错，于是永远“找不到可下载镜像”。
         final releases = jsonDecode(body) as List<dynamic>;
+        final found = <ImageRelease>[];
         for (final release in releases) {
-          final assets = (release as Map<String, dynamic>)['assets'] as List<dynamic>? ?? [];
+          final assets =
+              (release as Map<String, dynamic>)['assets'] as List<dynamic>? ??
+              [];
           for (final asset in assets) {
             final map = asset as Map<String, dynamic>;
             final name = map['name'] as String? ?? '';
             if (!name.startsWith(AppConfig.imageAssetPrefix)) continue;
             if (!name.endsWith('.zip')) continue;
-            return ImageRelease(
-              repository: AppConfig.imageRepository,
-              tag: release['tag_name'] as String? ?? '',
-              assetName: name,
-              url: Uri.parse(map['browser_download_url'] as String),
-              size: (map['size'] as num?)?.toInt() ?? 0,
-              digest: map['digest'] as String?,
+            found.add(
+              ImageRelease(
+                repository: AppConfig.imageRepository,
+                tag: release['tag_name'] as String? ?? '',
+                assetName: name,
+                url: Uri.parse(map['browser_download_url'] as String),
+                size: (map['size'] as num?)?.toInt() ?? 0,
+                digest: map['digest'] as String?,
+              ),
             );
           }
         }
+        if (found.isEmpty) return null;
+        // 仓库里同时有 15 / 16 / 17，默认固定取 15，避免随机拿到别的版本。
+        final preferred =
+            '${AppConfig.imageAssetPrefix}${AppConfig.preferredImageVersion}-';
+        for (final release in found) {
+          if (release.assetName.startsWith(preferred)) return release;
+        }
+        return found.first;
       }
     } catch (_) {
       return null;

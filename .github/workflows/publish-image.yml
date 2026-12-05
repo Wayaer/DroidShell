@@ -1,18 +1,15 @@
 name: publish-image
 
 # 在 GitHub 的机器上安装 Android 系统镜像、打包并发 Release。
-# 应用启动时会按 `droidshell-android-` 前缀在该仓库的 Releases 里找最新镜像。
+# 应用启动时会按 `droidshell-android-` 前缀在该仓库的 Releases 里找镜像，
+# 并优先选择 `droidshell-android-15-`（Android 15），其余版本可手动下载。
 #
 # 手动触发：Actions -> publish-image -> Run workflow。
-# 默认 api_level=35（Android 15）、tag=default（纯 AOSP，不含 GMS / Play Store）。
+# 默认三个版本都是 tag=default（纯 AOSP，不含 GMS / Play Store）。
 
 on:
   workflow_dispatch:
     inputs:
-      api_level:
-        description: 'Android API level（35 = Android 15）'
-        required: true
-        default: '35'
       image_tag:
         description: '镜像 tag：default = 纯 AOSP；google_apis 才带 GMS'
         required: true
@@ -23,8 +20,20 @@ permissions:
 
 jobs:
   publish:
-    # arm64 镜像在 Apple Silicon runner 上处理最快，也不需要额外虚拟化。
+    # arm64 镜像在 Apple Silicon runner 上处理最快。
     runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # api 是 sdkmanager 里的包名片段（17 的目录叫 android-37.0）；
+          # version 是发布文件名与展示用的 Android 版本号。
+          - api: '35'
+            version: '15'
+          - api: '36'
+            version: '16'
+          - api: '37.0'
+            version: '17'
     steps:
       - uses: actions/checkout@v4
 
@@ -33,10 +42,9 @@ jobs:
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
-          echo "SDK=${SDK}" >> "$GITHUB_ENV"
           SDKMGR="${SDK}/cmdline-tools/latest/bin/sdkmanager"
-          yes | "${SDKMGR}" --install "system-images;android-${{ inputs.api_level }};${{ inputs.image_tag }};arm64-v8a"
-          IMAGE="${SDK}/system-images/android-${{ inputs.api_level }}/${{ inputs.image_tag }}/arm64-v8a"
+          yes | "${SDKMGR}" --install "system-images;android-${{ matrix.api }};${{ inputs.image_tag }};arm64-v8a"
+          IMAGE="${SDK}/system-images/android-${{ matrix.api }}/${{ inputs.image_tag }}/arm64-v8a"
           test -f "${IMAGE}/system.img"
           echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
           ls -lh "${IMAGE}"
@@ -45,16 +53,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./scripts/package-image.sh "${IMAGE}" "${{ inputs.api_level }}" | tee /tmp/pack.txt
+          ./scripts/package-image.sh "${IMAGE}" "${{ matrix.version }}" | tee /tmp/pack.txt
           echo "ASSET=$(sed -n 's/^ASSET=//p' /tmp/pack.txt | tail -1)" >> "$GITHUB_ENV"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: image-android-${{ inputs.api_level }}
-          name: Android ${{ inputs.api_level }} (${{ inputs.image_tag }}) arm64 image
+          tag_name: image-android-${{ matrix.version }}
+          name: Android ${{ matrix.version }} (${{ inputs.image_tag }}) arm64 image
           body: |
-            Android ${{ inputs.api_level }} system image for DroidShell.
+            Android ${{ matrix.version }} system image for DroidShell.
 
             - tag: `${{ inputs.image_tag }}`（default 为纯 AOSP，不含 Google 应用 / GMS）
             - abi: `arm64-v8a`

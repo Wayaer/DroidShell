@@ -40,6 +40,10 @@ BASE="$(basename "${SRC}")"
     -x "${BASE}/data/*" "${BASE}/encryptionkey.img" "${BASE}/advancedFeatures.ini")
 
 echo "Wrote ${OUT} ($(du -h "${OUT}" | awk '{print $1}'))"
-shasum -a 256 "${OUT}"
+if command -v shasum >/dev/null; then
+    shasum -a 256 "${OUT}"
+else
+    sha256sum "${OUT}"
+fi
 # 最后一行只放路径，方便 CI 直接取用。
 echo "ASSET=${OUT}"

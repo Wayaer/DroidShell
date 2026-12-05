@@ -25,7 +25,13 @@ OUT_DIR="${ROOT}/build/images"
 mkdir -p "${OUT_DIR}"
 OUT="${OUT_DIR}/droidshell-android-${VER}-$(date +%Y%m%d).zip"
 
-(cd "$(dirname "${SRC}")" && zip -q -r -y "${OUT}" "$(basename "${SRC}")")
+BASE="$(basename "${SRC}")"
+# 只打包启动必需的分区与引导文件；data/ 是预置 userdata，encryptionkey 会由
+# emulator 在运行时生成，排除它们能显著缩小发布包（GitHub 单文件上限 2GB）。
+(cd "$(dirname "${SRC}")" && zip -q -r -y "${OUT}" "${BASE}" \
+    -x "${BASE}/data/*" "${BASE}/encryptionkey.img" "${BASE}/advancedFeatures.ini")
 
-echo "Wrote ${OUT}"
+echo "Wrote ${OUT} ($(du -h "${OUT}" | awk '{print $1}'))"
 shasum -a 256 "${OUT}"
+# 最后一行只放路径，方便 CI 直接取用。
+echo "ASSET=${OUT}"

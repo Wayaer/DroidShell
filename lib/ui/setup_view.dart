@@ -20,7 +20,7 @@ class SetupView extends StatefulWidget {
 class _SetupViewState extends State<SetupView> {
   Future<void> _pickImage() async {
     final paths = await HostBridge.instance.openFiles(
-      extensions: const ['zip', 'utm'],
+      extensions: const ['zip'],
       allowDirectories: true,
       multiple: false,
     );

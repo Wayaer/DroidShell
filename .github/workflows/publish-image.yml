@@ -1,0 +1,64 @@
+name: publish-image
+
+# 在 GitHub 的机器上安装 Android 系统镜像、打包并发 Release。
+# 应用启动时会按 `droidshell-android-` 前缀在该仓库的 Releases 里找最新镜像。
+#
+# 手动触发：Actions -> publish-image -> Run workflow。
+# 默认 api_level=35（Android 15）、tag=default（纯 AOSP，不含 GMS / Play Store）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_level:
+        description: 'Android API level（35 = Android 15）'
+        required: true
+        default: '35'
+      image_tag:
+        description: '镜像 tag：default = 纯 AOSP；google_apis 才带 GMS'
+        required: true
+        default: 'default'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    # arm64 镜像在 Apple Silicon runner 上处理最快，也不需要额外虚拟化。
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system image
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+          echo "SDK=${SDK}" >> "$GITHUB_ENV"
+          SDKMGR="${SDK}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDKMGR}" --install "system-images;android-${{ inputs.api_level }};${{ inputs.image_tag }};arm64-v8a"
+          IMAGE="${SDK}/system-images/android-${{ inputs.api_level }}/${{ inputs.image_tag }}/arm64-v8a"
+          test -f "${IMAGE}/system.img"
+          echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
+          ls -lh "${IMAGE}"
+
+      - name: Package image
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/package-image.sh "${IMAGE}" "${{ inputs.api_level }}" | tee /tmp/pack.txt
+          echo "ASSET=$(sed -n 's/^ASSET=//p' /tmp/pack.txt | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: image-android-${{ inputs.api_level }}
+          name: Android ${{ inputs.api_level }} (${{ inputs.image_tag }}) arm64 image
+          body: |
+            Android ${{ inputs.api_level }} system image for DroidShell.
+
+            - tag: `${{ inputs.image_tag }}`（default 为纯 AOSP，不含 Google 应用 / GMS）
+            - abi: `arm64-v8a`
+            - 包含 `system.img`、`vendor.img`、`kernel-ranchu`、`ramdisk.img`
+          files: ${{ env.ASSET }}
+          fail_on_unmatched_files: true
+          overwrite_files: true

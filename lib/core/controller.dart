@@ -693,7 +693,11 @@ class DroidShellController extends ChangeNotifier {
         if (packages.isNotEmpty) {
           unawaited(install(packages));
         } else {
-          final images = paths.where((path) => path.toLowerCase().endsWith('.zip')).toList();
+          // 镜像既可能是 zip，也可能是已经解开的 system-image 目录。
+          final images = paths.where((path) {
+            if (path.toLowerCase().endsWith('.zip')) return true;
+            return FileSystemEntity.typeSync(path) == FileSystemEntityType.directory;
+          }).toList();
           if (images.isNotEmpty) unawaited(installImage(images.first));
         }
       case 'notification.clicked':

@@ -82,6 +82,30 @@ abstract class HostBridge {
   /// 把 Android 的模拟器窗口（QEMU）抬到最前，仅 macOS 实现。
   Future<void> showEmulator();
 
+  /// 把 emulator 窗口无边框地贴到主窗口内容区里的一块矩形上。
+  ///
+  /// 坐标是相对主窗口内容区左上角的逻辑像素，原生层负责换算成屏幕坐标；
+  /// [visible] 为 false 时把这块画面收起来（Android 仍在后台运行）。
+  Future<void> dockEmulator({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    required double scale,
+    required bool visible,
+  });
+
+  /// 把主窗口收成竖屏手机尺寸（进入 Android 页），或恢复进入前的尺寸。
+  ///
+  /// [width] / [height] 是内容区的逻辑像素，[scale] 供 Windows 换算成物理像素；
+  /// 原生层负责记住原尺寸，重复调用 enabled=true 不会覆盖已保存的那份。
+  Future<void> compactWindow({
+    required bool enabled,
+    required double width,
+    required double height,
+    required double scale,
+  });
+
   Future<void> hideWindow();
 
   Future<void> quit();

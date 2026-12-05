@@ -1,10 +1,13 @@
 //! Flutter 顶层窗口由 C++ 脚手架创建并持有，Rust 侧拿不到它的句柄，因此改为按
 //! 窗口类名在当前进程里查找。
 
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+use std::sync::Mutex;
+
+use serde_json::Value;
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowThreadProcessId, PostMessageW, SetForegroundWindow,
-    ShowWindow, SW_HIDE, SW_SHOW, WPARAM,
+    EnumWindows, GetClassNameW, GetClientRect, GetWindowRect, GetWindowThreadProcessId,
+    MoveWindow, PostMessageW, SetForegroundWindow, ShowWindow, SW_HIDE, SW_SHOW, WPARAM,
 };
 
 use crate::util;
@@ -75,6 +78,62 @@ pub fn hide() {
         unsafe {
             let _ = ShowWindow(window, SW_HIDE);
         }
+    }
+}
+
+/// 进入 Android 页前的窗口矩形（物理像素），离开这一页时恢复。
+static SAVED: Mutex<Option<RECT>> = Mutex::new(None);
+
+/// 进出 Android 页时把主窗口切成竖屏尺寸（enabled=true），或者恢复进入前的尺寸。
+///
+/// 尺寸由 Dart 按逻辑像素算好，这里乘缩放、补上边框厚度再改窗口：窗口尺寸是
+/// 含边框的，直接按内容尺寸设会让 Flutter 那边少掉一圈可见区域。
+pub fn compact(args: &Value) {
+    let Some(window) = main_window() else {
+        return;
+    };
+    unsafe {
+        if !args["enabled"].as_bool().unwrap_or(false) {
+            let saved = SAVED.lock().ok().and_then(|mut slot| slot.take());
+            if let Some(rect) = saved {
+                let _ = MoveWindow(
+                    window,
+                    rect.left,
+                    rect.top,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    BOOL(1),
+                );
+            }
+            return;
+        }
+
+        let mut outer = RECT::default();
+        if GetWindowRect(window, &mut outer).is_err() {
+            return;
+        }
+        // 只记第一次：重复进入时不能把手机尺寸当成"原来的尺寸"存下来。
+        if let Ok(mut slot) = SAVED.lock() {
+            slot.get_or_insert(outer);
+        }
+
+        let scale = args["scale"].as_f64().unwrap_or(1.0).max(1.0);
+        let width = args["width"].as_f64().unwrap_or(421.0) * scale;
+        let height = args["height"].as_f64().unwrap_or(751.0) * scale;
+        let mut client = RECT::default();
+        if GetClientRect(window, &mut client).is_err() {
+            return;
+        }
+        let border_width = (outer.right - outer.left) - (client.right - client.left);
+        let border_height = (outer.bottom - outer.top) - (client.bottom - client.top);
+        let _ = MoveWindow(
+            window,
+            outer.left,
+            outer.top,
+            width.round() as i32 + border_width,
+            height.round() as i32 + border_height,
+            BOOL(1),
+        );
     }
 }
 

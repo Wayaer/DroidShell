@@ -32,7 +32,7 @@ x86_64 机器则使用 x86_64 镜像），图形同样走 `-gpu host`。
 * 环境变量（`ANDROID_AVD_HOME`、`ANDROID_EMULATOR_HOME`、`ANDROID_SDK_ROOT`）
   由 Dart 的 `VmProfile.launchEnvironment()` 提供，Windows 额外设置
   `ANDROID_EMULATOR_USE_SYSTEM_LIBS=1`。
-* 日志写到 `<support>/vm/qemu.log`，便于排查启动失败。
+* 日志写到 `<support>/vm/droidshell.log`，便于排查启动失败。
 
 ## 4. 已知缺口
 

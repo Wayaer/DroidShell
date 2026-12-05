@@ -20,6 +20,7 @@ import 'package:droidshell/core/device/permissions.dart';
 import 'package:droidshell/core/settings.dart';
 import 'package:droidshell/core/status.dart';
 import 'package:droidshell/core/device/storage_janitor.dart';
+import 'package:droidshell/core/vm/vm_profile.dart';
 import 'package:droidshell/host/host_bridge.dart';
 import 'package:droidshell/l10n/l10n.dart';
 import 'package:droidshell/ui/theme.dart';
@@ -1098,6 +1099,98 @@ class AboutPage extends StatelessWidget {
           ]),
         ],
       ),
+    );
+  }
+}
+
+// MARK: - Android 画面
+//
+// 这一页不渲染 Android：画面仍由 emulator 自己的窗口绘制，这里只留出一块与客人机
+// 同比例的空位，把位置上报给原生层，由原生把 emulator 窗口无边框地贴在这个空位上。
+// 页面不可见、Android 未运行或盖着忙碌遮罩时，让原生把那个窗口藏起来。
+
+class AndroidScreenPage extends StatefulWidget {
+  const AndroidScreenPage({super.key});
+
+  @override
+  State<AndroidScreenPage> createState() => _AndroidScreenPageState();
+}
+
+class _AndroidScreenPageState extends State<AndroidScreenPage> {
+  final DroidShellController controller = DroidShellController.instance;
+  final GlobalKey _stage = GlobalKey();
+
+  @override
+  void dispose() {
+    // 离开这一页就恢复成没有画面的状态，否则 emulator 窗口会浮在别的页面上。
+    controller.undockAndroid();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final running = controller.state == DroidShellState.running;
+        final docked = running && controller.busy == null;
+        // 用 LayoutBuilder 包一层：窗口被收成手机尺寸时约束会变，这里要跟着重测，
+        // 否则贴合区域还停在旧窗口里的位置。
+        return LayoutBuilder(
+          builder: (context, _) {
+            // 布局完成后再量：只有这时候 RenderBox 才有真实位置和尺寸。
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              if (docked) {
+                _reportRegion();
+              } else {
+                controller.undockAndroid();
+              }
+            });
+            if (!running) {
+              final t = AppLocalizations.of(context);
+              return _Placeholder(
+                icon: Icons.phone_iphone_rounded,
+                title: t('android_is_off'),
+                message: t('android_screen_inside_this_window'),
+                action: FilledButton(onPressed: controller.start, child: Text(t('start_android'))),
+              );
+            }
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(AppTheme.compactPadding),
+                child: AspectRatio(
+                  aspectRatio: VmProfile.displayWidth / VmProfile.displayHeight,
+                  child: Container(
+                    key: _stage,
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _reportRegion() {
+    final box = _stage.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) {
+      controller.undockAndroid();
+      return;
+    }
+    // 相对主窗口内容区左上角的逻辑像素，原生层自己换算成屏幕坐标。
+    final origin = box.localToGlobal(Offset.zero);
+    controller.dockAndroid(
+      x: origin.dx,
+      y: origin.dy,
+      width: box.size.width,
+      height: box.size.height,
+      scale: MediaQuery.of(context).devicePixelRatio,
     );
   }
 }

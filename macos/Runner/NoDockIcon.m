@@ -28,6 +28,16 @@ static IMP originalSetActivationPolicy = NULL;
 static IMP originalSetTitle = NULL;
 static IMP originalRunModal = NULL;
 
+// ---- 贴合状态（函数定义在后面，状态要提前声明，导航键那边也要读）----
+static NSWindow *dockWindow = nil;
+static BOOL dockKnown = NO;
+static BOOL dockVisible = NO;
+static BOOL dockRaise = NO;
+static BOOL dockApplied = NO;
+static NSRect dockFrame;
+static NSRect dockSavedFrame;
+static NSUInteger dockSavedMask = 0;
+
 // 文案统一从环境变量读取：宿主进程（AppDelegate / VirtualMachine.swift）在启动
 // QEMU 时注入 DS_*，改名字或做多语言时不必重新编译这个 dylib。
 // 变量缺失或为空时退回调用方给的默认值。
@@ -77,6 +87,7 @@ static NSInteger localizedRunModal(NSAlert *alert, SEL _cmd) {
 }
 
 static void installNavBar(NSWindow *window);
+static void applyDockIfPossible(void);
 
 static void styleWindow(NSWindow *window) {    // 用关联对象打一个"已处理"标记：窗口可能在 key/main/启动完成几个通知里
     // 被重复命中，只处理第一次即可，避免反复覆盖 QEMU 后续自己设置的属性。
@@ -88,6 +99,8 @@ static void styleWindow(NSWindow *window) {    // 用关联对象打一个"已�
     // 黑色底：客户机的画面四周通常留黑边，底色一致才不会出现突兀的浅色边框。
     window.backgroundColor = NSColor.blackColor;
     installNavBar(window);
+    // 贴合指令可能早于这个窗口创建，窗口一出现就补上。
+    applyDockIfPossible();
 }
 
 static void styleAllWindows(void) {
@@ -182,6 +195,11 @@ static void layoutNavBar(void) {
 /// 全屏时标题栏本身是隐藏的，这些键也跟着收起来，免得浮在 Android 画面上。
 static void updateNavVisibility(void) {
     if (navStack == nil) return;
+    // 贴合后标题栏整个没了，导航键所在的那层视图不可见，直接藏掉。
+    if (dockApplied) {
+        navStack.hidden = YES;
+        return;
+    }
     NSWindow *host = navStack.window;
     if (host == nil) return;
     NSWindow *key = NSApp.keyWindow;
@@ -239,6 +257,122 @@ static void installNavBar(NSWindow *window) {
         }
     });
     updateNavVisibility();
+}
+
+// ---- 贴合：把窗口无边框地摆到主窗口预留的区域上 ----
+//
+// 画面仍由 QEMU 自己渲染，这里只改"外壳"：去掉标题栏与阴影，把 frame 精确设成
+// 宿主算好的屏幕矩形；宿主说不需要显示时恢复原样式并收起窗口。
+// 跨进程改不了别人的窗口，只能由注入到 QEMU 进程里的这份 dylib 动手。
+
+static NSWindow *dockTargetWindow(void) {
+    if (dockWindow != nil) return dockWindow;
+    // QEMU 可能还有隐藏的辅助窗口；新版 emulator 还有一个「工具条」小窗口，
+    // 也带标题栏，所以只在带标题栏的窗口里挑面积最大的那个当显示窗口。
+    CGFloat bestArea = 0;
+    for (NSWindow *candidate in NSApp.windows) {
+        if (candidate.contentView == nil) continue;
+        if ((candidate.styleMask & NSWindowStyleMaskTitled) == 0) continue;
+        NSRect frame = candidate.frame;
+        CGFloat area = frame.size.width * frame.size.height;
+        if (dockWindow == nil || area > bestArea) {
+            dockWindow = candidate;
+            bestArea = area;
+        }
+    }
+    return dockWindow;
+}
+
+// ---- 辅助窗口：贴合期间收起 QEMU 自己的工具条 ----
+//
+// 新版 emulator 把电源/音量/旋转这些按钮放进一个独立的小窗口，主画面被贴到
+// 设置页之后它不会跟着走，会孤零零浮在画面旁边。这个窗口只在 QEMU 自己的
+// 窗口单独显示时才有意义，而贴合的显示窗口离开页面就会收起，所以这里收起来
+// 就不再放回；按「窄而高」认它，避免误伤错误对话框。
+
+static NSMutableArray<NSWindow *> *hiddenAuxWindows = nil;
+
+static BOOL isAuxiliaryWindow(NSWindow *window, NSWindow *host) {
+    if (window == nil || window == host || !window.isVisible) return NO;
+    if (window.contentView == nil) return NO;
+    // Qt 的工具条窗口通常没有标题栏，只按「窄而高」认：对话框都是横向的。
+    NSSize size = window.frame.size;
+    return size.width < 120 && size.height > 120;
+}
+
+static void hideAuxiliaryWindows(NSWindow *host) {
+    if (hiddenAuxWindows == nil) hiddenAuxWindows = [NSMutableArray array];
+    for (NSWindow *window in NSApp.windows) {
+        if (!isAuxiliaryWindow(window, host)) continue;
+        if ([hiddenAuxWindows containsObject:window]) continue;
+        [hiddenAuxWindows addObject:window];
+        [window orderOut:nil];
+    }
+}
+
+/// 工具条窗口可能比贴合指令晚创建：贴合刚开始的几秒里补几次。
+static void scheduleAuxiliaryHide(void) {
+    for (NSNumber *delay in @[@0.5, @1.5, @3.0]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (dockVisible) hideAuxiliaryWindows(dockTargetWindow());
+        });
+    }
+}
+
+static void applyDockIfPossible(void) {
+    NSWindow *window = dockTargetWindow();
+    if (window == nil) return;
+
+    if (dockKnown && !dockVisible) {
+        if (dockApplied) {
+            // 恢复成 QEMU 自己的窗口，免得之后某个流程需要它单独显示时没有标题栏。
+            window.styleMask = dockSavedMask;
+            window.hasShadow = YES;
+            [window setFrame:dockSavedFrame display:YES];
+            dockApplied = NO;
+            layoutNavBar();
+            updateNavVisibility();
+        }
+        [window orderOut:nil];
+        return;
+    }
+    // 还没收到过任何指令：保持 QEMU 原本的样子。
+    if (!dockVisible) return;
+    if (dockFrame.size.width <= 0 || dockFrame.size.height <= 0) return;
+
+    if (!dockApplied) {
+        dockSavedMask = window.styleMask;
+        dockSavedFrame = window.frame;
+        dockApplied = YES;
+        // 无边框之后红绿灯、标题栏都没了，窗口就剩一块画面。
+        window.styleMask = NSWindowStyleMaskBorderless;
+        window.hasShadow = NO;
+        window.backgroundColor = NSColor.blackColor;
+        // 标题栏那一层整个没了，导航键跟着收起来，免得浮在画面边上。
+        if (navStack != nil) navStack.hidden = YES;
+        // 工具条窗口可能比贴合指令晚一点才创建出来，补几次。
+        scheduleAuxiliaryHide();
+    }
+    [window setFrame:dockFrame display:YES animate:NO];
+    // orderFrontRegardless 不受"本应用是否激活"影响，宿主点回主窗口后画面仍在上面。
+    if (dockRaise) [window orderFrontRegardless];
+    // 工具条小窗口不会跟着主画面走，贴合时收起来。
+    hideAuxiliaryWindows(window);
+}
+
+/// 宿主经分布式通知下发的贴合指令：屏幕坐标（左下角原点）与是否显示。
+static void handleDock(NSDictionary *info) {
+    dockKnown = YES;
+    dockVisible = [info[@"visible"] boolValue];
+    dockRaise = [info[@"raise"] boolValue];
+    if (dockVisible) {
+        dockFrame = NSMakeRect([info[@"x"] doubleValue],
+                               [info[@"y"] doubleValue],
+                               [info[@"width"] doubleValue],
+                               [info[@"height"] doubleValue]);
+    }
+    applyDockIfPossible();
 }
 
 // ---- 双指手势：⌘ + 滚轮 / ⌘ + 拖动 / ⌘ + 单击 ----
@@ -375,6 +509,17 @@ static void install(void) {
         }];
     }
 
+    // 工具条窗口在贴合期间又冒出来时也收掉。
+    [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidUpdateNotification
+                                                      object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *note) {
+        if (!dockVisible) return;
+        if ([note.object isKindOfClass:[NSWindow class]] && note.object != dockTargetWindow()) {
+            hideAuxiliaryWindows(dockTargetWindow());
+        }
+    }];
+
     // QEMU 在启动过程中自己会设置 policy，可能晚于 constructor 抢回 regular。
     // 这里等它有了 run loop 之后（延时 2 秒）再强制改一次，并把已存在的窗口都上色。
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
@@ -386,4 +531,13 @@ static void install(void) {
     });
 
     installGestureMonitors();
+
+    // 宿主（HostBridge.swift）通过分布式通知下发贴合指令，这里只负责执行。
+    [[NSDistributedNotificationCenter defaultCenter]
+        addObserverForName:@"com.droidshell.dock"
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+        handleDock(note.userInfo ?: @{});
+    }];
 }

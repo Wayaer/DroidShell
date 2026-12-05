@@ -99,6 +99,14 @@ class DroidShellController extends ChangeNotifier {
   /// 当前这次镜像下载的取消令牌，没有下载时为 null。
   CancelToken? _downloadToken;
 
+  // Android 画面贴合：缓存上一次下发给原生层的矩形，避免每帧都跨一次 FFI。
+  double? _dockX;
+  double? _dockY;
+  double? _dockWidth;
+  double? _dockHeight;
+  double? _dockScale;
+  bool _dockVisible = false;
+
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
@@ -122,6 +130,10 @@ class DroidShellController extends ChangeNotifier {
     _publishStatus();
     _syncTray();
 
+    // 贴合默认是“没有画面”：Android 只出现在 Android 页面里，emulator 新开的
+    // 窗口不会在桌面上单独冒出来。
+    unawaited(HostBridge.instance.dockEmulator(x: 0, y: 0, width: 0, height: 0, scale: 1, visible: false));
+
     if (settings.alwaysReady && image != null) {
       // 等托盘建好之后再拉起来，Android 就会安静地在后台启动。
       unawaited(start());
@@ -137,6 +149,57 @@ class DroidShellController extends ChangeNotifier {
   void dismissNotice() {
     notice = null;
     notifyListeners();
+  }
+
+  /// 把 Android 页面预留区域的矩形交给原生层，由它把 emulator 窗口贴上去。
+  ///
+  /// 坐标是相对主窗口内容区左上角的逻辑像素；原生层自己换算成屏幕坐标，
+  /// 并在主窗口移动/缩放时持续跟随。矩形没变化时不重复下发。
+  void dockAndroid({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    required double scale,
+  }) {
+    if (width <= 0 || height <= 0) {
+      undockAndroid();
+      return;
+    }
+    if (_dockVisible &&
+        _dockX == x &&
+        _dockY == y &&
+        _dockWidth == width &&
+        _dockHeight == height &&
+        _dockScale == scale) {
+      return;
+    }
+    _dockVisible = true;
+    _dockX = x;
+    _dockY = y;
+    _dockWidth = width;
+    _dockHeight = height;
+    _dockScale = scale;
+    unawaited(HostBridge.instance.dockEmulator(
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      scale: scale,
+      visible: true,
+    ));
+  }
+
+  /// 收起贴合画面。Android 仍在后台运行，只是不再占着主窗口的一块区域。
+  void undockAndroid() {
+    if (!_dockVisible) return;
+    _dockVisible = false;
+    _dockX = null;
+    _dockY = null;
+    _dockWidth = null;
+    _dockHeight = null;
+    _dockScale = null;
+    unawaited(HostBridge.instance.dockEmulator(x: 0, y: 0, width: 0, height: 0, scale: 1, visible: false));
   }
 
   // MARK: 生命周期
@@ -216,6 +279,13 @@ class DroidShellController extends ChangeNotifier {
 
       state = DroidShellState.running;
       busy = null;
+      // 新起的 emulator 窗口是带标题栏的普通窗口，清掉缓存好让页面重新下发贴合指令。
+      _dockVisible = false;
+      _dockX = null;
+      _dockY = null;
+      _dockWidth = null;
+      _dockHeight = null;
+      _dockScale = null;
       _startNotificationPolling();
     } catch (error) {
       // 任一环节失败都要把已经起来的 QEMU 杀掉，否则会留下孤儿进程。
@@ -280,6 +350,13 @@ class DroidShellController extends ChangeNotifier {
       await HostBridge.instance.stopVm(vmPid!);
       vmPid = null;
     }
+    // emulator 窗口已经跟着进程消失，贴合状态一起复位。
+    undockAndroid();
+    _dockX = null;
+    _dockY = null;
+    _dockWidth = null;
+    _dockHeight = null;
+    _dockScale = null;
     state = DroidShellState.off;
     notifyListeners();
     _publishStatus();
@@ -575,7 +652,7 @@ class DroidShellController extends ChangeNotifier {
     _syncTray();
   }
 
-  /// 恢复出厂：删掉 vm/ 下的覆盖层与 EFI 变量，镜像本身保留。
+  /// 恢复出厂：删掉运行时数据（vm/ 与 AVD 的 userdata、cache），镜像本身保留。
   Future<void> resetAndroid() async {
     await stop();
     AndroidImage.resetRuntime();

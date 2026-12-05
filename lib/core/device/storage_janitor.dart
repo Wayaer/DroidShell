@@ -56,7 +56,7 @@ class StorageJanitor extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 立即清理：只删 downloads/ 与 vm/qemu.log，绝不碰镜像与覆盖层，
+  /// 立即清理：只删 downloads/ 与 vm/droidshell.log，绝不碰镜像与覆盖层，
   /// 否则会连带把用户装好的 Android 数据删掉。
   Future<void> cleanNow() async {
     if (isWorking) return;
@@ -71,7 +71,7 @@ class StorageJanitor extends ChangeNotifier {
           removed += size;
         } catch (_) {}
       }
-      final log = File(p.join(DroidShellPaths.vm.path, 'qemu.log'));
+      final log = File(p.join(DroidShellPaths.vm.path, 'droidshell.log'));
       if (log.existsSync()) {
         removed += await log.length();
         await log.delete();

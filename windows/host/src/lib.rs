@@ -28,6 +28,7 @@
 
 mod autostart;
 mod dialogs;
+mod dock;
 mod events;
 mod info;
 mod shell;
@@ -53,6 +54,11 @@ fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
         "vm.isRunning" => Ok(json!(vm::is_running(args))),
         "vm.killStale" => {
             vm::kill_stale(args);
+            Ok(Value::Null)
+        }
+        // 贴合：把 emulator 窗口无边框地摆到主窗口预留的区域上（轮询线程持续跟随）。
+        "vm.dock" => {
+            dock::apply(args);
             Ok(Value::Null)
         }
         "tray.set" => {
@@ -84,6 +90,11 @@ fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
         }
         "window.show" => {
             window::show();
+            Ok(Value::Null)
+        }
+        // Android 页把窗口收成手机尺寸；进入前的那份矩形由宿主自己保存和恢复。
+        "window.compact" => {
+            window::compact(args);
             Ok(Value::Null)
         }
         "window.hide" => {

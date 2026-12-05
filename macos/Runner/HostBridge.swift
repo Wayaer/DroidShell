@@ -30,6 +30,16 @@ final class HostBridge: NSObject, UNUserNotificationCenterDelegate {
   var gestureObserver: NSObjectProtocol?
   var navObserver: NSObjectProtocol?
 
+  /// 贴合状态：Dart 给的是相对内容区左上角的矩形，这里存下来，
+  /// 窗口移动/缩放时据此重算屏幕坐标再下发（见 VirtualMachine.swift）。
+  var dockRegion: NSRect?
+  var dockVisible = false
+  var dockObservers: [NSObjectProtocol] = []
+
+  /// 进入 Android 页前的窗口 frame 与最小尺寸，离开这一页时恢复。
+  var savedWindowFrame: NSRect?
+  var savedWindowMinSize: NSSize?
+
   /// 由 MainFlutterWindow 在第一帧之前调用一次。
   ///
   /// 通知中心的 delegate 必须这么早设置：应用启动早期（例如系统重放上次未处理的
@@ -40,6 +50,7 @@ final class HostBridge: NSObject, UNUserNotificationCenterDelegate {
     installStatusItem()
     observePinchGestures()
     observeNavKeys()
+    observeDocking()
   }
 
   /// 把事件放入队列，等下一次 `los_poll_events` 被 Dart 取走。
@@ -72,6 +83,9 @@ final class HostBridge: NSObject, UNUserNotificationCenterDelegate {
     case "vm.showWindow":
       raiseEmulator()
       return nil
+    case "vm.dock":
+      dockEmulator(args)
+      return nil
     case "tray.set":
       setTray(args)
       return nil
@@ -99,6 +113,9 @@ final class HostBridge: NSObject, UNUserNotificationCenterDelegate {
       return nil
     case "window.show":
       showWindow()
+      return nil
+    case "window.compact":
+      compactWindow(args)
       return nil
     case "window.hide":
       hideWindow()

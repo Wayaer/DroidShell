@@ -1,4 +1,4 @@
-//! QEMU 作为子进程启动，输出重定向到 `qemu.log`，退出时通过 `vm.exited` 事件
+//! QEMU 作为子进程启动，输出重定向到 `droidshell.log`，退出时通过 `vm.exited` 事件
 //! 回报。命令行仍由 Dart 决定（本模块只负责按 Windows 规则拼引用）。
 //!
 //! 待补（Job Object）：目前没有把子进程放进 Job Object，所以一旦宿主进程被任务
@@ -85,13 +85,13 @@ fn working_directory(args: &Value) -> Result<String, String> {
         .ok_or_else(|| "missing workingDirectory".to_string())
 }
 
-/// 打开（并清空）`<工作目录>/qemu.log`，作为子进程的 stdout/stderr。
+/// 打开（并清空）`<工作目录>/droidshell.log`，作为子进程的 stdout/stderr。
 ///
 /// 两个要点：句柄必须可继承（`bInheritHandle = TRUE`），否则 CreateProcessW 的
 /// `bInheritHandles` 传 true 也无法把它交给子进程；失败时返回 None，调用方退回
 /// “不重定向”的模式，而不是让整个启动失败。
 fn open_log(directory: &str) -> Option<HANDLE> {
-    let path = Path::new(directory).join("qemu.log");
+    let path = Path::new(directory).join("droidshell.log");
     let wide = util::wide(&path.to_string_lossy());
     let attributes = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -214,6 +214,11 @@ fn live_child() -> Option<(u32, isize)> {
         .lock()
         .ok()
         .and_then(|child| child.as_ref().map(|value| (value.pid, value.handle)))
+}
+
+/// 当前正在运行的 QEMU 进程 pid。贴合需要按 pid 找它的窗口，没有进程时返回 None。
+pub fn pid() -> Option<u32> {
+    live_child().map(|(pid, _)| pid)
 }
 
 fn exit_code(handle: isize) -> Option<u32> {

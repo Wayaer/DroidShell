@@ -25,7 +25,7 @@ esac
 
 [ -n "${SRC}" ] || { echo "usage: scripts/package-image.sh <system-image-dir> [android-version] [arch]"; exit 1; }
 [ -f "${SRC}/system.img" ] || { echo "not a system image directory: ${SRC}"; exit 1; }
-for f in vendor.img ramdisk.img; do
+for f in vendor.img ramdisk.img data/empty_data_disk encryptionkey.img advancedFeatures.ini; do
     [ -f "${SRC}/${f}" ] || { echo "missing ${f} in ${SRC}"; exit 1; }
 done
 
@@ -34,10 +34,13 @@ mkdir -p "${OUT_DIR}"
 OUT="${OUT_DIR}/droidshell-android-${VER}-${ARCH}-$(date +%Y%m%d).zip"
 
 BASE="$(basename "${SRC}")"
-# 只打包启动必需的分区与引导文件；data/ 是预置 userdata，encryptionkey 会由
-# emulator 在运行时生成，排除它们能显著缩小发布包（GitHub 单文件上限 2GB）。
-(cd "$(dirname "${SRC}")" && zip -q -r -y "${OUT}" "${BASE}" \
-    -x "${BASE}/data/*" "${BASE}/encryptionkey.img" "${BASE}/advancedFeatures.ini")
+# 整目录打包，别裁任何文件：
+#   * data/ 里的 empty_data_disk 是 emulator 创建 userdata 的开关，缺了它首次启动
+#     会直接报 "Could not open .../userdata-qemu.img"；
+#   * encryptionkey.img 会在首次启动被复制成 metadata 分区，缺了它动态分区起不来；
+#   * advancedFeatures.ini 决定 DynamicPartition 等特性开关。
+# 这三样加起来不到 20 MB，却决定了镜像能不能跑起来。
+(cd "$(dirname "${SRC}")" && zip -q -r -y "${OUT}" "${BASE}")
 
 echo "Wrote ${OUT} ($(du -h "${OUT}" | awk '{print $1}'))"
 if command -v shasum >/dev/null; then

@@ -58,7 +58,7 @@ extension HostBridge {
 
     // 把 emulator 的命令行和输出留在磁盘旁边，出问题时能直接看到原因，
     // 也不必让它的日志混进 app 自身的 stdout。
-    let logURL = URL(fileURLWithPath: workingDirectory, isDirectory: true).appendingPathComponent("qemu.log")
+    let logURL = URL(fileURLWithPath: workingDirectory, isDirectory: true).appendingPathComponent("droidshell.log")
     FileManager.default.createFile(atPath: logURL.path, contents: nil)
     if let handle = try? FileHandle(forWritingTo: logURL) {
       logHandle = handle
@@ -128,6 +128,76 @@ extension HostBridge {
   func raiseEmulator() {
     guard let pid = vmProcess?.processIdentifier else { return }
     NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
+  }
+
+  // MARK: 贴合（窗口合并）
+
+  /// Dart 下发 Android 画面应在主窗口里占据的矩形：逻辑像素、以内容区左上角为原点。
+  /// 这里换算成 AppKit 的自下而上坐标存起来，屏幕坐标每次实时重算。
+  func dockEmulator(_ args: [String: Any]) {
+    dockVisible = args["visible"] as? Bool ?? false
+    if dockVisible, let content = window?.contentView {
+      let x = (args["x"] as? NSNumber)?.doubleValue ?? 0
+      let y = (args["y"] as? NSNumber)?.doubleValue ?? 0
+      let width = (args["width"] as? NSNumber)?.doubleValue ?? 0
+      let height = (args["height"] as? NSNumber)?.doubleValue ?? 0
+      // Flutter 的 y 从内容区顶部往下算，AppKit 从底部往上，这里翻一次。
+      dockRegion = NSRect(x: x, y: content.bounds.height - y - height, width: width, height: height)
+    }
+    pushDock(raise: true)
+  }
+
+  /// 把贴合状态发给 QEMU 里注入的 dylib，由它改自己的窗口（跨进程只能这么做）。
+  ///
+  /// 屏幕坐标每次都从主窗口现算：主窗口移动、缩放之后 Dart 不会重新上报，
+  /// 靠这里重算才能让画面跟着走。
+  func pushDock(raise: Bool = false) {
+    guard let window = window, let content = window.contentView else { return }
+    var payload: [String: Any] = [
+      "visible": dockVisible && window.isVisible && !window.isMiniaturized,
+      "raise": raise,
+    ]
+    if dockVisible, let region = dockRegion {
+      let windowRect = content.convert(region, to: nil)
+      let screenRect = window.convertToScreen(windowRect)
+      payload["x"] = screenRect.origin.x
+      payload["y"] = screenRect.origin.y
+      payload["width"] = screenRect.size.width
+      payload["height"] = screenRect.size.height
+    }
+    DistributedNotificationCenter.default().postNotificationName(
+      Notification.Name("com.droidshell.dock"),
+      object: nil,
+      userInfo: payload,
+      deliverImmediately: true
+    )
+  }
+
+  /// 主窗口移动/缩放/最小化、以及重新激活应用时都要重发一次贴合指令。
+  func observeDocking() {
+    guard dockObservers.isEmpty else { return }
+    let center = NotificationCenter.default
+    let names: [Notification.Name] = [
+      NSWindow.didMoveNotification,
+      NSWindow.didResizeNotification,
+      NSWindow.didMiniaturizeNotification,
+      NSWindow.didDeminiaturizeNotification,
+      NSWindow.didBecomeKeyNotification,
+    ]
+    for name in names {
+      let token = center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+        self?.pushDock(raise: true)
+      }
+      dockObservers.append(token)
+    }
+    let active = center.addObserver(
+      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.pushDock(raise: true)
+    }
+    dockObservers.append(active)
+    // 应用刚启动时先同步一次“没有画面”，QEMU 之后新建的窗口就不会单独冒出来。
+    pushDock()
   }
 
   /// 注入 QEMU 的 dylib 截获 Ctrl+滚轮 / Ctrl+拖动后，会以分布式通知的形式把

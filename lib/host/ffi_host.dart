@@ -239,6 +239,28 @@ class FfiHost implements HostBridge {
   }
 
   @override
+  Future<void> dockEmulator({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    required double scale,
+    required bool visible,
+  }) async {
+    _invoke('vm.dock', {'x': x, 'y': y, 'width': width, 'height': height, 'scale': scale, 'visible': visible});
+  }
+
+  @override
+  Future<void> compactWindow({
+    required bool enabled,
+    required double width,
+    required double height,
+    required double scale,
+  }) async {
+    _invoke('window.compact', {'enabled': enabled, 'width': width, 'height': height, 'scale': scale});
+  }
+
+  @override
   Future<void> hideWindow() async {
     _invoke('window.hide');
   }

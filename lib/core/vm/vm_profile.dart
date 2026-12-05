@@ -21,11 +21,12 @@ import 'package:droidshell/core/settings.dart';
 class VmProfile {
   const VmProfile._();
 
-  /// 客人机分辨率与密度。有 GPU 加速后不再需要靠降分辨率换帧率，
-  /// 但 720x1520 @288dpi 在 1080p 屏幕上显示清晰且开销可控，作为默认值。
-  static const int displayWidth = 720;
-  static const int displayHeight = 1520;
-  static const int displayDensity = 288;
+  /// 客人机分辨率与密度。GPU 走宿主加速后可以按主流真机给到 1080p：
+  /// 贴合窗口里相当于超采样，文字更锐利，窗口拉大也不会糊。
+  /// 密度与宽度同比例（1080/720 × 288），dp 尺寸不变，界面布局和真机一致。
+  static const int displayWidth = 1080;
+  static const int displayHeight = 2400;
+  static const int displayDensity = 432;
 
   /// 数据分区大小（GB）。装一些日常应用足够，太大只会多占宿主磁盘。
   static const int dataPartitionGB = 6;
@@ -148,7 +149,8 @@ class VmProfile {
         'disk.dataPartition.size=${dataPartitionGB}G',
         'disk.cachePartition=yes',
         'disk.cachePartition.size=66MB',
-        'userdata.useQcow2=no',
+        // 不要关掉 userdata 的 qcow2：关掉之后 emulator 不会自己准备 userdata-qemu.img，
+        // 首次启动会直接报 "Could not open .../userdata-qemu.img"，客户机也挂不上 /data。
         'showDeviceFrame=no',
         'PlayStore.enabled=no',
         'fastboot.forceColdBoot=yes',
@@ -196,6 +198,11 @@ class VmProfile {
     };
     if (AppConfig.isWindows) {
       env['ANDROID_EMULATOR_USE_SYSTEM_LIBS'] = '1';
+    } else {
+      // NoDockIcon.dylib 截获 ⌘+滚轮/拖动后，要把窗口坐标换算成客机像素，
+      // 这两个值必须和 config.ini 里的分辨率保持一致。
+      env['DS_GUEST_WIDTH'] = '$displayWidth';
+      env['DS_GUEST_HEIGHT'] = '$displayHeight';
     }
     return env;
   }

@@ -67,10 +67,6 @@ class _SetupViewState extends State<SetupView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _Bullet(
-                      icon: Icons.download_rounded,
-                      text: t('downloads_android_15_aosp_no_google')),
-                  const SizedBox(height: 10),
-                  _Bullet(
                       icon: Icons.bolt_rounded,
                       text: t('android_runs_in_a_lightweight_virtual_machine')),
                   const SizedBox(height: 10),

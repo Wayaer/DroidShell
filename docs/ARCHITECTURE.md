@@ -139,6 +139,7 @@ windows/host/                Rust 宿主，产物 droidshell_host.dll
   src/vm.rs                 CreateProcessW、日志重定向、退出事件、killStale
   src/tray.rs               Shell_NotifyIcon、HMENU、气泡通知
   src/window.rs             按窗口类名 show / hide / quit
+  src/dock.rs               emulator 窗口无边框贴合到主窗口预留区域
   src/autostart.rs          HKCU Run 键
   src/dialogs.rs            GetOpenFileNameW / SHBrowseForFolderW
   src/shell.rs              ShellExecuteW open / reveal
@@ -198,7 +199,7 @@ macOS 链接参数带 `-Wl,-u,_los_init -Wl,-u,_los_call -Wl,-u,_los_poll_events
 * macOS：FFI 调用发生在 Dart 的 isolate 线程，AppKit / UserNotifications 只能在主线程，所以 `HostFfi.call` 内部 `DispatchQueue.main.sync` 跳到主线程执行 `HostBridge.perform`。
 * Windows：`los_call` 直接在调用线程执行 Win32 调用；托盘单独起线程跑自己的消息循环，事件队列用 `Mutex<Vec<Value>>` 保护。
 
-### 4.2 Dart → 原生：17 个方法
+### 4.2 Dart → 原生：19 个方法
 
 | 方法 | 参数 | 返回 | macOS 实现 | Windows 实现 |
 |---|---|---|---|---|
@@ -207,6 +208,7 @@ macOS 链接参数带 `-Wl,-u,_los_init -Wl,-u,_los_call -Wl,-u,_los_poll_events
 | `vm.stop` | `{pid,graceMs}` | `null` | `VirtualMachine.stopVM` | `vm.rs` |
 | `vm.isRunning` | `{pid}` | `bool` | `VirtualMachine.vmIsRunning` | `vm.rs` |
 | `vm.killStale` | `{pidFile}` | `null` | `VirtualMachine.killStale` | `vm.rs` |
+| `vm.dock` | `{x,y,width,height,scale,visible}` | `null` | `VirtualMachine.dockEmulator` | `dock.rs` |
 | `tray.set` | 托盘模型（见 4.4） | `null` | `Tray.setTray` | `tray.rs` |
 | `notify.request` | — | `null` | `Notifications` | 空实现 |
 | `notify.show` | `{id,package,title,subtitle,body}` | `null` | `Notifications` | `tray.rs` 气泡 |
@@ -217,6 +219,7 @@ macOS 链接参数带 `-Wl,-u,_los_init -Wl,-u,_los_call -Wl,-u,_los_poll_events
 | `shell.openPath` | `{path}` | `null` | `FileActions.openPath` | `shell.rs` |
 | `shell.revealPath` | `{path}` | `null` | `FileActions.revealPath` | `shell.rs` |
 | `window.show` | — | `null` | `MainFlutterWindow.showWindow` | `window.rs` |
+| `window.compact` | `{enabled,width,height,scale}` | `null` | `MainFlutterWindow.compactWindow` | `window.rs` |
 | `window.hide` | — | `null` | `MainFlutterWindow.hideWindow` | `window.rs` |
 | `app.quit` | — | `null` | `NSApp.terminate` | `window.rs` |
 
@@ -461,7 +464,7 @@ Debug 下 Swift 符号在 `droidshell.debug.dylib`，Release 下在主程序 —
 
 | 现象 | 看这里 |
 |---|---|
-| Android 启动失败 | `<support>/vm/qemu.log`（完整命令行 + emulator 输出） |
+| Android 启动失败 | `<support>/vm/droidshell.log`（完整命令行 + emulator 输出） |
 | ADB 连不上 | `status.json` 的 `adbPort`；端口被别的进程占用时是否换端口成功 |
 | 启动卡住 | 是否有残留 emulator 占着 AVD（`qemu.pid` 会被 `killStale` 清理） |
 | 原生调用无效 | 控制台 `HostBridge: native host unavailable (...)`；用 7.3 查符号 |

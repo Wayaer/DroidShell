@@ -49,6 +49,14 @@ class AndroidImage {
 
   static File get _manifest => File(p.join(DroidShellPaths.rom.path, 'current.json'));
 
+  /// 首次启动必需、但旧打包脚本会漏掉的文件：userdata 初始化开关、metadata
+  /// 分区密钥和动态分区特性开关。
+  static const List<String> _bootCriticalFiles = [
+    'data/empty_data_disk',
+    'encryptionkey.img',
+    'advancedFeatures.ini',
+  ];
+
   static AndroidImage? current() {
     try {
       if (!_manifest.existsSync()) return null;
@@ -88,9 +96,19 @@ class AndroidImage {
   }
 
   /// 抹掉 Android 存下来的一切（应用、数据、设置），只保留镜像本体。
+  ///
+  /// userdata 不在 vm/ 里：emulator 把 userdata-qemu.img、cache.img 这些运行时
+  /// 镜像放在 AVD 目录下，重装镜像后必须一起清掉。留下的旧 userdata 如果没被
+  /// 正常格式化，开机就会卡在挂载 /data，表现是一直"启动中"直到超时。
+  /// AVD 的 ini / config.ini 每次启动都会重写，删掉也能重新生成。
   static void resetRuntime() {
+    _clearDirectory(DroidShellPaths.vm);
+    _clearDirectory(DroidShellPaths.avd);
+  }
+
+  static void _clearDirectory(Directory directory) {
     try {
-      for (final entity in DroidShellPaths.vm.listSync()) {
+      for (final entity in directory.listSync()) {
         try {
           entity.deleteSync(recursive: true);
         } catch (_) {}
@@ -171,6 +189,13 @@ class AndroidImage {
     final root = _locateImageRoot(staging);
     if (root == null) {
       throw tr('this_file_doesn_t_contain_a_droidshell_virtual');
+    }
+    // 缺这几个文件时 emulator 要么起不来，要么首次启动卡在挂载 /data 直到超时；
+    // 在装的时候直接报错，别让用户对着"启动中"等三分钟。
+    for (final fileName in _bootCriticalFiles) {
+      if (!File(p.join(root.path, fileName)).existsSync()) {
+        throw tr('this_image_is_missing_files_needed_to_boot_download_it_again');
+      }
     }
 
     final target = Directory(p.join(DroidShellPaths.rom.path, name));

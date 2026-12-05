@@ -11,6 +11,11 @@ class AppTheme {
   // 绿色主色沿用 Android 的品牌色，开关选中态也用它。
   static const Color accent = Color(0xFF34C759);
   static const double sidebarWidth = 220;
+
+  /// Android 页把窗口收成手机形状时：侧栏只剩一列图标，画面四周留一点边。
+  static const double railWidth = 56;
+  static const double androidStageWidth = 348;
+  static const double compactPadding = 8;
   static const double pagePadding = 24;
   static const double sectionGap = 18;
   static const double cardRadius = 12;
@@ -64,6 +69,8 @@ class SectionTint {
   /// 每个侧边栏分组一种颜色（与 macOS 系统设置的图标块配色一致）。
   static Color of(String name) {
     switch (name) {
+      case 'android':
+        return const Color(0xFF3DDC84);
       case 'system':
         return const Color(0xFF34B34A);
       case 'performance':

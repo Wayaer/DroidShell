@@ -35,7 +35,15 @@ import 'package:droidshell/core/status.dart';
 import 'package:droidshell/core/vm/vm_profile.dart';
 
 class Busy {
-  const Busy(this.message, {this.title, this.progress, this.received, this.total, this.startedAt});
+  const Busy(
+    this.message, {
+    this.title,
+    this.progress,
+    this.received,
+    this.total,
+    this.startedAt,
+    this.cancellable = false,
+  });
 
   final String message;
 
@@ -47,6 +55,9 @@ class Busy {
   final int? received;
   final int? total;
   final DateTime? startedAt;
+
+  /// 可中断的任务（下载镜像）才在遮罩上给一个“取消”按钮。
+  final bool cancellable;
 }
 
 class Notice {
@@ -84,6 +95,9 @@ class DroidShellController extends ChangeNotifier {
   StreamSubscription<Map<String, dynamic>>? _hostEvents;
   bool _initialized = false;
   bool _quitting = false;
+
+  /// 当前这次镜像下载的取消令牌，没有下载时为 null。
+  CancelToken? _downloadToken;
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -471,9 +485,14 @@ class DroidShellController extends ChangeNotifier {
     return port;
   }
 
+  /// 让正在进行的镜像下载尽快停下来；半成品文件由 [Downloader] 删除。
+  void cancelDownload() => _downloadToken?.cancel();
+
   Future<void> downloadImage({String? version}) async {
     busy = Busy(tr('finding_the_latest_android'));
     notifyListeners();
+    final token = CancelToken();
+    _downloadToken = token;
     try {
       final release = await Downloader.latestImage(version: version);
       if (release == null) {
@@ -482,12 +501,18 @@ class DroidShellController extends ChangeNotifier {
       final destination = File(p.join(DroidShellPaths.downloads.path, release.assetName));
       final startedAt = DateTime.now();
       busy = Busy(tr('downloading_android'),
-          title: tr('download_android'), progress: 0, received: 0, total: release.size, startedAt: startedAt);
+          title: tr('download_android'),
+          progress: 0,
+          received: 0,
+          total: release.size,
+          startedAt: startedAt,
+          cancellable: true);
       notifyListeners();
       await Downloader.download(
         release.url,
         destination,
         sha256Digest: release.digest,
+        cancelToken: token,
         progress: (value, received, total) {
           // total 来自 Content-Length，走重定向或分块时可能缺失，退回 release 里的资源大小。
           busy = Busy(
@@ -497,15 +522,22 @@ class DroidShellController extends ChangeNotifier {
             received: received,
             total: total > 0 ? total : release.size,
             startedAt: startedAt,
+            cancellable: true,
           );
           notifyListeners();
         },
       );
       await installImage(destination.path);
+    } on DownloadCancelled {
+      // 用户自己取消的，不算失败，安静地收起遮罩即可。
+      busy = null;
+      notifyListeners();
     } catch (error) {
       busy = null;
       notice = Notice(tr('couldn_t_download_android'), error.toString());
       notifyListeners();
+    } finally {
+      if (identical(_downloadToken, token)) _downloadToken = null;
     }
   }
 

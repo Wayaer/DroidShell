@@ -297,7 +297,16 @@ class ToggleRow extends StatelessWidget {
 }
 
 class BusyOverlay extends StatelessWidget {
-  const BusyOverlay({super.key, required this.message, this.title, this.progress, this.received, this.total, this.startedAt});
+  const BusyOverlay({
+    super.key,
+    required this.message,
+    this.title,
+    this.progress,
+    this.received,
+    this.total,
+    this.startedAt,
+    this.onCancel,
+  });
 
   final String message;
 
@@ -309,6 +318,9 @@ class BusyOverlay extends StatelessWidget {
   final int? received;
   final int? total;
   final DateTime? startedAt;
+
+  /// 可中断的任务才传，底部会多出一个“取消”按钮。
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -368,6 +380,13 @@ class BusyOverlay extends StatelessWidget {
                 if (title == null) ...[
                   const SizedBox(height: 14),
                   Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+                ],
+                if (onCancel != null) ...[
+                  const SizedBox(height: 16),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(onPressed: onCancel, child: Text(t('cancel'))),
+                  ),
                 ],
               ],
             ),

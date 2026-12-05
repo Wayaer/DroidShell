@@ -56,49 +56,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Install system image
+      - name: Download and unpack system image
         shell: bash
         run: |
-          set -uo pipefail
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "SDK=${SDK}"
-          SDKMGR="${SDK}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "${SDKMGR}" ]; then
-            SDKMGR="$(printf '%s\n' "${SDK}"/cmdline-tools/*/bin/sdkmanager | head -1)"
-          fi
-          if [ ! -x "${SDKMGR}" ]; then
-            echo "::error::sdkmanager not found under ${SDK}"
-            ls "${SDK}" || true
-            exit 1
-          fi
-          echo "SDKMGR=${SDKMGR}"
-          command -v zip >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zip; }
-          PKG="system-images;android-${{ matrix.api }};${{ inputs.image_tag }};${{ matrix.arch }}"
-          echo "PKG=${PKG}"
-          # `yes` 会在 sdkmanager 结束后收到 SIGPIPE，配合 pipefail 会把整步判为失败，
-          # 因此不信任退出码，改为检查最终文件是否存在。
-          set +o pipefail
-          yes | "${SDKMGR}" --sdk_root="${SDK}" --install "${PKG}" > /tmp/sdk.log 2>&1 || true
-          set -o pipefail
-          tail -30 /tmp/sdk.log || true
-          IMAGE="${SDK}/system-images/android-${{ matrix.api }}/${{ inputs.image_tag }}/${{ matrix.arch }}"
+          set -euo pipefail
+          # sdkmanager 在新版仓库元数据上会报 "Tag mismatch!"，改为直接下载 zip。
+          IMAGE="$(python3 scripts/download-system-image.py \
+            "${{ matrix.api }}" "${{ inputs.image_tag }}" "${{ matrix.arch }}" \
+            "${RUNNER_TEMP}/images" | tail -1)"
           if [ ! -f "${IMAGE}/system.img" ]; then
-            echo "::error::system image install failed: ${IMAGE}/system.img missing"
-            find "${SDK}/system-images" -maxdepth 3 2>/dev/null || true
+            echo "::error::system image download failed"
             exit 1
           fi
           echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
+          du -sh "${IMAGE}"
           ls -lh "${IMAGE}"
 
       - name: Package image
         shell: bash
         run: |
           set -euo pipefail
+          command -v zip >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zip; }
           ./scripts/package-image.sh "${IMAGE}" "${{ matrix.version }}" "${{ matrix.arch }}" | tee /tmp/pack.txt
           echo "ASSET=$(sed -n 's/^ASSET=//p' /tmp/pack.txt | tail -1)" >> "$GITHUB_ENV"
 

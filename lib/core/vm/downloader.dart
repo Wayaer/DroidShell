@@ -8,6 +8,23 @@ import 'package:crypto/crypto.dart';
 
 import 'package:droidshell/core/host/config.dart';
 
+/// 下载取消令牌：UI 点“取消”后，[Downloader.download] 会中断并把半成品删掉。
+class CancelToken {
+  bool _cancelled = false;
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() => _cancelled = true;
+}
+
+/// 用户主动取消下载。与真正的下载失败区分开，避免弹出错误提示。
+class DownloadCancelled implements Exception {
+  const DownloadCancelled();
+
+  @override
+  String toString() => 'Download cancelled';
+}
+
 class Downloader {
   /// 把 [url] 下载到 [destination]，自动跟随重定向，可选校验 SHA-256 摘要
   /// （GitHub release 里形如 "sha256:..."）。
@@ -16,9 +33,9 @@ class Downloader {
     File destination, {
     String? sha256Digest,
     void Function(double progress, int received, int total)? progress,
-    void Function()? cancelled,
+    CancelToken? cancelToken,
   }) async {
-    final client = HttpClient();
+    final client = await _createClient();
     try {
       final request = await client.getUrl(url);
       request.followRedirects = true;
@@ -37,9 +54,15 @@ class Downloader {
       final digestSink = _DigestSink();
       final sha = sha256.startChunkedConversion(digestSink);
       var received = 0;
+      var cancelled = false;
 
       try {
         await for (final chunk in response) {
+          // 每收一块检查一次，取消后跳出循环即可断开连接。
+          if (cancelToken?.isCancelled ?? false) {
+            cancelled = true;
+            break;
+          }
           sink.add(chunk);
           sha.add(chunk);
           received += chunk.length;
@@ -50,6 +73,12 @@ class Downloader {
         await sink.close();
       }
       sha.close();
+
+      if (cancelled) {
+        // 半成品留着会被下次误当成完整镜像，取消时顺手删掉。
+        await destination.delete();
+        throw const DownloadCancelled();
+      }
 
       if (sha256Digest != null && sha256Digest.startsWith('sha256:')) {
         final expected = sha256Digest.substring('sha256:'.length).toLowerCase();
@@ -68,10 +97,88 @@ class Downloader {
     }
   }
 
+  /// 创建一个走代理的 HttpClient。
+  /// Dart 默认直连、不读系统代理，国内访问 GitHub 的 release 资源域名经常直接超时，
+  /// 所以按「环境变量 → macOS 系统代理 → 直连」的顺序取一个 HTTP 代理。
+  static Future<HttpClient> _createClient() async {
+    final client = HttpClient();
+    final proxy = await _proxy();
+    if (proxy != null) client.findProxy = (_) => 'PROXY $proxy';
+    return client;
+  }
+
+  static Future<String?> _proxy() async {
+    final fromEnv = _envProxy();
+    if (fromEnv != null) return fromEnv;
+    if (!Platform.isMacOS) return null;
+    return _macProxy();
+  }
+
+  /// 环境变量里常见写法是 http://127.0.0.1:7890；
+  /// HttpClient 只认 host:port，且不支持 SOCKS，所以先归一化。
+  static String? _envProxy() {
+    for (final name in [
+      'HTTPS_PROXY',
+      'https_proxy',
+      'HTTP_PROXY',
+      'http_proxy',
+      'ALL_PROXY',
+      'all_proxy',
+    ]) {
+      final proxy = _normalizeProxy(Platform.environment[name]);
+      if (proxy != null) return proxy;
+    }
+    return null;
+  }
+
+  static String? _normalizeProxy(String? value) {
+    var proxy = value?.trim() ?? '';
+    if (proxy.isEmpty) return null;
+    final schemeEnd = proxy.indexOf('://');
+    if (schemeEnd >= 0) {
+      final scheme = proxy.substring(0, schemeEnd).toLowerCase();
+      if (scheme != 'http' && scheme != 'https') return null;
+      proxy = proxy.substring(schemeEnd + 3);
+    }
+    proxy = proxy.split('/').first;
+    // user:pass@host:port 的认证部分 HttpClient 用不上，去掉免得端口解析失败。
+    final at = proxy.lastIndexOf('@');
+    if (at >= 0) proxy = proxy.substring(at + 1);
+    final colon = proxy.lastIndexOf(':');
+    if (colon <= 0) return null;
+    if (int.tryParse(proxy.substring(colon + 1)) == null) return null;
+    return proxy;
+  }
+
+  /// macOS 的系统代理存在 SystemConfiguration 里，`scutil --proxy` 能直接读出来。
+  /// 读不到就返回 null 走直连，不影响没开代理的用户。
+  static Future<String?> _macProxy() async {
+    try {
+      final result = await Process.run('scutil', ['--proxy']);
+      if (result.exitCode != 0) return null;
+      final values = <String, String>{};
+      for (final line in (result.stdout as String).split('\n')) {
+        final colon = line.indexOf(':');
+        if (colon <= 0) continue;
+        values[line.substring(0, colon).trim()] = line.substring(colon + 1).trim();
+      }
+      for (final scheme in ['HTTPS', 'HTTP']) {
+        if (values['${scheme}Enable'] != '1') continue;
+        final host = values['${scheme}Proxy'];
+        final port = values['${scheme}Port'];
+        if (host == null || port == null || host.isEmpty) continue;
+        return '$host:$port';
+      }
+    } catch (_) {
+      // 没有 scutil 或被沙箱挡住时静默回退到直连。
+    }
+    return null;
+  }
+
   /// 从配置的仓库里挑 Android 系统镜像 zip。
   /// [version] 不传时用 [AppConfig.preferredImageVersion]；架构始终按本机自动匹配。
   static Future<ImageRelease?> latestImage({String? version}) async {
-    final client = HttpClient();
+    final client = await _createClient();
     try {
       final request = await client.getUrl(
         Uri.parse(

@@ -95,6 +95,7 @@ class _SettingsWindowState extends State<SettingsWindow> {
                   received: controller.busy!.received,
                   total: controller.busy!.total,
                   startedAt: controller.busy!.startedAt,
+                  onCancel: controller.busy!.cancellable ? controller.cancelDownload : null,
                 ),
             ],
           ),
